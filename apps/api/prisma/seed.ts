@@ -1,0 +1,64 @@
+import { prisma } from '../src/lib/prisma.js'
+
+async function main() {
+  // limpa na ordem INVERSA da criação
+  await prisma.pendenciaHistorico.deleteMany()
+  await prisma.pendencia.deleteMany()
+  await prisma.espaco.deleteMany()
+  await prisma.funcionario.deleteMany()
+  await prisma.setor.deleteMany()
+  await prisma.hotel.deleteMany()
+
+  const hotel = await prisma.hotel.create({ data: { nome: 'Hotel Treino' } })
+
+  const [recepcao, governanca, manutencao] = await Promise.all(
+    ['Recepção', 'Governança', 'Manutenção'].map((nome) =>
+      prisma.setor.create({ data: { nome, hotelId: hotel.id } }),
+    ),
+  )
+
+  const noite = await prisma.funcionario.create({
+    data: { nome: 'Recepcionista Noite', email: 'noite@treino.com', senhaHash: 'hash_falso', hotelId: hotel.id, setorId: recepcao.id },
+  })
+  await prisma.funcionario.create({
+    data: { nome: 'Governanta', email: 'gov@treino.com', senhaHash: 'hash_falso', hotelId: hotel.id, setorId: governanca.id },
+  })
+
+  const apto409 = await prisma.espaco.create({
+    data: { nome: '409', tipo: 'quarto', andar: 4, hotelId: hotel.id },
+  })
+
+  await prisma.pendencia.create({
+    data: {
+      titulo: 'Ar-condicionado pingando',
+      categoria: 'manutencao',
+      prioridade: 'urgente',
+      hotelId: hotel.id,
+      setorDestinoId: manutencao.id,
+      espacoId: apto409.id,
+      criadoPorId: noite.id,
+      historico: { create: { acao: 'criou', statusNovo: 'aberta', funcionarioId: noite.id } },
+    },
+  })
+
+  await prisma.pendencia.create({
+    data: {
+      titulo: 'Carregador esquecido no 409',
+      categoria: 'achados_perdidos',
+      hotelId: hotel.id,
+      setorDestinoId: governanca.id,
+      espacoId: apto409.id,
+      criadoPorId: noite.id,
+      historico: { create: { acao: 'criou', statusNovo: 'aberta', funcionarioId: noite.id } },
+    },
+  })
+
+  console.log('Seed concluído ✅')
+}
+
+main()
+  .catch((e) => {
+    console.error(e)
+    process.exit(1)
+  })
+  .finally(() => prisma.$disconnect())
