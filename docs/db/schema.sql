@@ -1,64 +1,147 @@
-CREATE TABLE hotel (
-  id         SERIAL PRIMARY KEY,
-  nome       VARCHAR(120) NOT NULL,
-  cnpj       CHAR(14) UNIQUE,
-  endereco   TEXT,
-  telefone   VARCHAR(20),
-  criado_em  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
 
-CREATE TABLE setor (
-  id        SERIAL PRIMARY KEY,
-  hotel_id  INT NOT NULL REFERENCES hotel(id),
-  nome      VARCHAR(60) NOT NULL,
-  UNIQUE (hotel_id, nome)
-);
+datasource db {
+  provider = "postgresql"
+}
 
-CREATE TABLE funcionario (
-  id          SERIAL PRIMARY KEY,
-  hotel_id    INT NOT NULL REFERENCES hotel(id),
-  setor_id    INT NOT NULL REFERENCES setor(id),
-  nome        VARCHAR(120) NOT NULL,
-  email       VARCHAR(160) NOT NULL UNIQUE,
-  senha_hash  TEXT NOT NULL,
-  ativo       BOOLEAN NOT NULL DEFAULT true
-);
+enum TipoEspaco {
+  quarto
+  sala
+  auditorio
+  area_comum
+}
 
+enum CategoriaPendencia {
+  manutencao
+  limpeza
+  achados_perdidos
+  hospede
+  outro
+}
 
-CREATE TABLE espaco (
-  id        SERIAL PRIMARY KEY,
-  hotel_id  INT NOT NULL REFERENCES hotel(id),
-  nome      VARCHAR(80) NOT NULL,
-  tipo      VARCHAR(30) NOT NULL CHECK (tipo IN ('quarto','sala','auditorio','area_comum')),
-  andar     INT,
-  UNIQUE (hotel_id, nome)
-);
+enum Prioridade {
+  baixa
+  normal
+  urgente
+}
 
-CREATE TABLE pendencia (
-  id                SERIAL PRIMARY KEY,
-  hotel_id          INT NOT NULL REFERENCES hotel(id),
-  titulo            VARCHAR(150) NOT NULL,
-  descricao         TEXT,
-  categoria         VARCHAR(30) NOT NULL CHECK (categoria IN ('manutencao','limpeza','achados_perdidos','hospede','outro')),
-  prioridade        VARCHAR(10) NOT NULL DEFAULT 'normal' CHECK (prioridade IN ('baixa','normal','urgente')),
-  status            VARCHAR(20) NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta','em_andamento','concluida')),
-  setor_destino_id  INT NOT NULL REFERENCES setor(id),
-  espaco_id         INT REFERENCES espaco(id),
-  criado_por_id     INT NOT NULL REFERENCES funcionario(id),
-  responsavel_id    INT REFERENCES funcionario(id),
-  prazo             TIMESTAMPTZ,
-  criado_em         TIMESTAMPTZ NOT NULL DEFAULT now(),
-  atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT now(),
-  concluido_em      TIMESTAMPTZ
-);
+enum StatusPendencia {
+  aberta
+  em_andamento
+  concluida
+}
 
-CREATE TABLE pendencia_historico (
-  id               SERIAL PRIMARY KEY,
-  pendencia_id     INT NOT NULL REFERENCES pendencia(id),
-  funcionario_id   INT NOT NULL REFERENCES funcionario(id),
-  acao             VARCHAR(20) NOT NULL CHECK (acao IN ('criou','assumiu','mudou_status','comentou')),
-  status_anterior  VARCHAR(20),
-  status_novo      VARCHAR(20),
-  comentario       TEXT,
-  criado_em        TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+enum AcaoHistorico {
+  criou
+  assumiu
+  mudou_status
+  comentou
+}
+
+model Hotel {
+  id        Int      @id @default(autoincrement())
+  nome      String   @db.VarChar(120)
+  cnpj      String?  @unique @db.Char(14)
+  endereco  String?
+  telefone  String?  @db.VarChar(20)
+  criadoEm  DateTime @default(now()) @map("criado_em") @db.Timestamptz
+
+  setores      Setor[]
+  funcionarios Funcionario[]
+  espacos      Espaco[]
+  pendencias   Pendencia[]
+
+  @@map("hotel")
+}
+
+model Setor {
+  id       Int    @id @default(autoincrement())
+  hotelId  Int    @map("hotel_id")
+  nome     String @db.VarChar(60)
+
+  hotel        Hotel         @relation(fields: [hotelId], references: [id])
+  funcionarios Funcionario[]
+  pendencias   Pendencia[]
+
+  @@unique([hotelId, nome])
+  @@map("setor")
+}
+
+model Funcionario {
+  id         Int     @id @default(autoincrement())
+  hotelId    Int     @map("hotel_id")
+  setorId    Int     @map("setor_id")
+  nome       String  @db.VarChar(120)
+  email      String  @unique @db.VarChar(160)
+  senhaHash  String  @map("senha_hash")
+  ativo      Boolean @default(true)
+
+  hotel Hotel @relation(fields: [hotelId], references: [id])
+  setor Setor @relation(fields: [setorId], references: [id])
+
+  pendenciasCriadas     Pendencia[]          @relation("PendenciaCriadaPor")
+  pendenciasResponsavel Pendencia[]          @relation("PendenciaResponsavel")
+  historico             PendenciaHistorico[]
+
+  @@map("funcionario")
+}
+
+model Espaco {
+  id       Int        @id @default(autoincrement())
+  hotelId  Int        @map("hotel_id")
+  nome     String     @db.VarChar(80)
+  tipo     TipoEspaco
+  andar    Int?
+
+  hotel      Hotel       @relation(fields: [hotelId], references: [id])
+  pendencias Pendencia[]
+
+  @@unique([hotelId, nome])
+  @@map("espaco")
+}
+
+model Pendencia {
+  id              Int                @id @default(autoincrement())
+  hotelId         Int                @map("hotel_id")
+  titulo          String             @db.VarChar(150)
+  descricao       String?
+  categoria       CategoriaPendencia
+  prioridade      Prioridade         @default(normal)
+  status          StatusPendencia    @default(aberta)
+  setorDestinoId  Int                @map("setor_destino_id")
+  espacoId        Int?               @map("espaco_id")
+  criadoPorId     Int                @map("criado_por_id")
+  responsavelId   Int?               @map("responsavel_id")
+  prazo           DateTime?          @db.Timestamptz
+  criadoEm        DateTime           @default(now()) @map("criado_em") @db.Timestamptz
+  atualizadoEm    DateTime           @updatedAt @map("atualizado_em") @db.Timestamptz // 🆕 3)
+  concluidoEm     DateTime?          @map("concluido_em") @db.Timestamptz
+
+  hotel        Hotel        @relation(fields: [hotelId], references: [id])
+  setorDestino Setor        @relation(fields: [setorDestinoId], references: [id])
+  espaco       Espaco?      @relation(fields: [espacoId], references: [id])
+  criadoPor    Funcionario  @relation("PendenciaCriadaPor", fields: [criadoPorId], references: [id])
+  responsavel  Funcionario? @relation("PendenciaResponsavel", fields: [responsavelId], references: [id])
+  historico    PendenciaHistorico[]
+
+  @@map("pendencia")
+}
+
+model PendenciaHistorico {
+  id              Int              @id @default(autoincrement())
+  pendenciaId     Int              @map("pendencia_id")
+  funcionarioId   Int              @map("funcionario_id")
+  acao            AcaoHistorico
+  statusAnterior  StatusPendencia? @map("status_anterior")
+  statusNovo      StatusPendencia? @map("status_novo")
+  comentario      String?
+  criadoEm        DateTime         @default(now()) @map("criado_em") @db.Timestamptz
+
+  pendencia   Pendencia   @relation(fields: [pendenciaId], references: [id])
+  funcionario Funcionario @relation(fields: [funcionarioId], references: [id])
+
+  @@map("pendencia_historico")
+}
