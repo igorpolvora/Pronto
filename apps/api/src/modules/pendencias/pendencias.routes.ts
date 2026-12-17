@@ -12,7 +12,16 @@ const criarPendenciaSchema = z.object({
   criadoPorId: z.number().int().positive(), // ⚠️ TEMPORÁRIO: virá do login
 })
 
+const idParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+})
+
+const assumirSchema = z.object({
+  funcionarioId: z.number().int().positive(), // ⚠️ TEMPORÁRIO: virá do login
+})
+
 export async function pendenciasRoutes(app: FastifyInstance) {
+    
   app.get('/pendencias', async () => {
     return prisma.pendencia.findMany({
       where: { status: { not: 'concluida' } },
@@ -25,6 +34,55 @@ export async function pendenciasRoutes(app: FastifyInstance) {
       },
     })
   })
+
+
+  app.patch('/pendencias/:id/assumir', async (request, reply) => {
+    const params = idParamSchema.safeParse(request.params)
+    const body = assumirSchema.safeParse(request.body)
+    if (!params.success || !body.success) {
+      return reply.status(400).send({ erro: 'Dados inválidos' })
+    }
+    const { id } = params.data
+    const { funcionarioId } = body.data
+
+    // regras de negócio
+    const pendencia = await prisma.pendencia.findUnique({ where: { id } })
+    if (!pendencia) {
+      return reply.status(404).send({ erro: 'Pendência não encontrada' })
+    }
+    if (pendencia.responsavelId || pendencia.status === 'concluida') {
+      return reply.status(409).send({ erro: 'Pendência já assumida ou concluída' })
+    }
+
+    const funcionario = await prisma.funcionario.findUnique({ where: { id: funcionarioId } })
+    if (!funcionario || !funcionario.ativo || funcionario.hotelId !== pendencia.hotelId) {
+      return reply.status(400).send({ erro: 'Funcionário inválido' })
+    }
+
+    // transação: tudo ou nada
+    const atualizada = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.pendencia.updateMany({
+        where: { id, responsavelId: null, status: { not: 'concluida' } },
+        data: { responsavelId: funcionarioId, status: 'em_andamento' },
+      })
+      if (count === 0) {
+        throw new Error('JA_ASSUMIDA')
+      }
+      await tx.pendenciaHistorico.create({
+        data: {
+          pendenciaId: id,
+          funcionarioId,
+          acao: 'assumiu',
+          statusAnterior: pendencia.status,
+          statusNovo: 'em_andamento',
+        },
+      })
+      return tx.pendencia.findUnique({ where: { id } })
+    })
+
+    return atualizada
+  })
+
 
   app.post('/pendencias', async (request, reply) => {
     // 1. valida o formato
