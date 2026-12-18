@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import cors from '@fastify/cors'
 import Fastify from 'fastify'
 import { pendenciasRoutes } from './modules/pendencias/pendencias.routes.js'
 import { AppError } from './lib/errors.js'
@@ -23,6 +24,7 @@ app.setErrorHandler((error, request, reply) => {
 app.register(pendenciasRoutes)
 app.register(authRoutes)
 app.register(fastifyJwt, { secret: process.env.JWT_SECRET! })
+app.register(cors, { origin: process.env.WEB_ORIGIN })
 
 const port = Number(process.env.PORT ?? 3333)
 await app.listen({ port, host: '0.0.0.0' })
