@@ -1,6 +1,14 @@
 import { prisma } from '../src/lib/prisma.js'
+import bcrypt from 'bcryptjs'
+
+const hash = await bcrypt.hash('senha123', 10)       // senha → hash (no cadastro)
+const ok = await bcrypt.compare('senha123', hash)    // confere (no login) → true/false
 
 async function main() {
+
+  const senhaTeste = 'senha123'
+  const senhaHash = await bcrypt.hash(senhaTeste, 10)
+
   // limpa na ordem INVERSA da criação
   await prisma.pendenciaHistorico.deleteMany()
   await prisma.pendencia.deleteMany()
@@ -18,10 +26,10 @@ async function main() {
   )
 
   const noite = await prisma.funcionario.create({
-    data: { nome: 'Recepcionista Noite', email: 'noite@treino.com', senhaHash: 'hash_falso', hotelId: hotel.id, setorId: recepcao.id },
+    data: { nome: 'Recepcionista Noite', email: 'noite@treino.com', senhaHash, hotelId: hotel.id, setorId: recepcao.id },
   })
   await prisma.funcionario.create({
-    data: { nome: 'Governanta', email: 'gov@treino.com', senhaHash: 'hash_falso', hotelId: hotel.id, setorId: governanca.id },
+    data: { nome: 'Governanta', email: 'gov@treino.com', senhaHash, hotelId: hotel.id, setorId: governanca.id },
   })
 
   const apto409 = await prisma.espaco.create({
