@@ -10,24 +10,17 @@ const criarPendenciaSchema = z.object({
   prioridade: z.enum(['baixa', 'normal', 'urgente']).default('normal'),
   setorDestinoId: z.number().int().positive(),
   espacoId: z.number().int().positive().optional(),
-  criadoPorId: z.number().int().positive(),
 })
 
 const idParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 })
 
-const assumirSchema = z.object({
-  funcionarioId: z.number().int().positive(), 
-})
-
 const mudarStatusSchema = z.object({
   status: z.enum(['aberta', 'em_andamento', 'concluida']),
-  funcionarioId: z.number().int().positive(), 
 })
 
 export async function pendenciasRoutes(app: FastifyInstance) {
-
   // porteiro: toda rota deste módulo exige token válido
   app.addHook('onRequest', async (request) => {
     try {
@@ -37,10 +30,13 @@ export async function pendenciasRoutes(app: FastifyInstance) {
     }
   })
 
-  // LISTAR
-  app.get('/pendencias', async () => {
+  // LISTAR (só do hotel de quem está logado)
+  app.get('/pendencias', async (request) => {
     return prisma.pendencia.findMany({
-      where: { status: { not: 'concluida' } },
+      where: {
+        status: { not: 'concluida' },
+        hotelId: request.user.hotelId,
+      },
       orderBy: { criadoEm: 'desc' },
       include: {
         setorDestino: { select: { nome: true } },
@@ -51,7 +47,7 @@ export async function pendenciasRoutes(app: FastifyInstance) {
     })
   })
 
-  // CRIAR
+  // CRIAR (autor = quem está logado)
   app.post('/pendencias', async (request, reply) => {
     const resultado = criarPendenciaSchema.safeParse(request.body)
     if (!resultado.success) {
@@ -59,14 +55,15 @@ export async function pendenciasRoutes(app: FastifyInstance) {
     }
     const dados = resultado.data
 
-    const autor = await prisma.funcionario.findUnique({ where: { id: dados.criadoPorId } })
+    const autor = await prisma.funcionario.findUnique({ where: { id: request.user.id } })
     if (!autor || !autor.ativo) {
-      throw new AppError(400, 'Funcionário inválido ou inativo')
+      throw new AppError(401, 'Funcionário inválido ou inativo')
     }
 
     const pendencia = await prisma.pendencia.create({
       data: {
         ...dados,
+        criadoPorId: autor.id,
         hotelId: autor.hotelId,
         historico: { create: { acao: 'criou', statusNovo: 'aberta', funcionarioId: autor.id } },
       },
@@ -78,15 +75,14 @@ export async function pendenciasRoutes(app: FastifyInstance) {
   // ASSUMIR
   app.patch('/pendencias/:id/assumir', async (request, reply) => {
     const params = idParamSchema.safeParse(request.params)
-    const body = assumirSchema.safeParse(request.body)
-    if (!params.success || !body.success) {
+    if (!params.success) {
       return reply.status(400).send({ erro: 'Dados inválidos' })
     }
     const { id } = params.data
-    const { funcionarioId } = body.data
+    const funcionarioId = request.user.id
 
     const pendencia = await prisma.pendencia.findUnique({ where: { id } })
-    if (!pendencia) {
+    if (!pendencia || pendencia.hotelId !== request.user.hotelId) {
       throw new AppError(404, 'Pendência não encontrada')
     }
 
@@ -119,10 +115,11 @@ export async function pendenciasRoutes(app: FastifyInstance) {
       return reply.status(400).send({ erro: 'Dados inválidos' })
     }
     const { id } = params.data
-    const { status, funcionarioId } = body.data
+    const { status } = body.data
+    const funcionarioId = request.user.id
 
     const pendencia = await prisma.pendencia.findUnique({ where: { id } })
-    if (!pendencia) {
+    if (!pendencia || pendencia.hotelId !== request.user.hotelId) {
       throw new AppError(404, 'Pendência não encontrada')
     }
     if (pendencia.status === 'concluida') {
