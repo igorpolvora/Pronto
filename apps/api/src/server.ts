@@ -1,6 +1,7 @@
 import Fastify from 'fastify'
 import { pendenciasRoutes } from './modules/pendencias/pendencias.routes.js'
 import { AppError } from './lib/errors.js'
+import { authRoutes } from './modules/auth/auth.routes.js'
 
 const app = Fastify({ logger: true })
 
@@ -18,6 +19,7 @@ app.setErrorHandler((error, request, reply) => {
 })
 
 app.register(pendenciasRoutes)
+app.register(authRoutes)
 
 const port = Number(process.env.PORT ?? 3333)
 await app.listen({ port, host: '0.0.0.0' })
