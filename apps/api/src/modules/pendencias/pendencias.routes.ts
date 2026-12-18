@@ -10,7 +10,7 @@ const criarPendenciaSchema = z.object({
   prioridade: z.enum(['baixa', 'normal', 'urgente']).default('normal'),
   setorDestinoId: z.number().int().positive(),
   espacoId: z.number().int().positive().optional(),
-  criadoPorId: z.number().int().positive(), // ⚠️ TEMPORÁRIO: virá do login
+  criadoPorId: z.number().int().positive(),
 })
 
 const idParamSchema = z.object({
@@ -18,15 +18,25 @@ const idParamSchema = z.object({
 })
 
 const assumirSchema = z.object({
-  funcionarioId: z.number().int().positive(), // ⚠️ TEMPORÁRIO: virá do login
+  funcionarioId: z.number().int().positive(), 
 })
 
 const mudarStatusSchema = z.object({
   status: z.enum(['aberta', 'em_andamento', 'concluida']),
-  funcionarioId: z.number().int().positive(), // ⚠️ TEMPORÁRIO: virá do login
+  funcionarioId: z.number().int().positive(), 
 })
 
 export async function pendenciasRoutes(app: FastifyInstance) {
+
+  // porteiro: toda rota deste módulo exige token válido
+  app.addHook('onRequest', async (request) => {
+    try {
+      await request.jwtVerify()
+    } catch {
+      throw new AppError(401, 'Não autenticado')
+    }
+  })
+
   // LISTAR
   app.get('/pendencias', async () => {
     return prisma.pendencia.findMany({
