@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
+import { AppError } from '../../lib/errors.js'
 
 const criarPendenciaSchema = z.object({
   titulo: z.string().trim().min(3).max(150),
@@ -66,7 +67,7 @@ export async function pendenciasRoutes(app: FastifyInstance) {
         data: { responsavelId: funcionarioId, status: 'em_andamento' },
       })
       if (count === 0) {
-        throw new Error('JA_ASSUMIDA')
+        throw new AppError(409, 'Pendência já assumida ou concluída')
       }
       await tx.pendenciaHistorico.create({
         data: {
