@@ -21,8 +21,13 @@ const assumirSchema = z.object({
   funcionarioId: z.number().int().positive(), // ⚠️ TEMPORÁRIO: virá do login
 })
 
+const mudarStatusSchema = z.object({
+  status: z.enum(['aberta', 'em_andamento', 'concluida']),
+  funcionarioId: z.number().int().positive(), // ⚠️ TEMPORÁRIO: virá do login
+})
+
 export async function pendenciasRoutes(app: FastifyInstance) {
-    
+  // LISTAR
   app.get('/pendencias', async () => {
     return prisma.pendencia.findMany({
       where: { status: { not: 'concluida' } },
@@ -36,7 +41,31 @@ export async function pendenciasRoutes(app: FastifyInstance) {
     })
   })
 
+  // CRIAR
+  app.post('/pendencias', async (request, reply) => {
+    const resultado = criarPendenciaSchema.safeParse(request.body)
+    if (!resultado.success) {
+      return reply.status(400).send({ erro: 'Dados inválidos', detalhes: resultado.error.issues })
+    }
+    const dados = resultado.data
 
+    const autor = await prisma.funcionario.findUnique({ where: { id: dados.criadoPorId } })
+    if (!autor || !autor.ativo) {
+      throw new AppError(400, 'Funcionário inválido ou inativo')
+    }
+
+    const pendencia = await prisma.pendencia.create({
+      data: {
+        ...dados,
+        hotelId: autor.hotelId,
+        historico: { create: { acao: 'criou', statusNovo: 'aberta', funcionarioId: autor.id } },
+      },
+    })
+
+    return reply.status(201).send(pendencia)
+  })
+
+  // ASSUMIR
   app.patch('/pendencias/:id/assumir', async (request, reply) => {
     const params = idParamSchema.safeParse(request.params)
     const body = assumirSchema.safeParse(request.body)
@@ -46,22 +75,12 @@ export async function pendenciasRoutes(app: FastifyInstance) {
     const { id } = params.data
     const { funcionarioId } = body.data
 
-    // regras de negócio
     const pendencia = await prisma.pendencia.findUnique({ where: { id } })
     if (!pendencia) {
-      return reply.status(404).send({ erro: 'Pendência não encontrada' })
-    }
-    if (pendencia.responsavelId || pendencia.status === 'concluida') {
-      return reply.status(409).send({ erro: 'Pendência já assumida ou concluída' })
+      throw new AppError(404, 'Pendência não encontrada')
     }
 
-    const funcionario = await prisma.funcionario.findUnique({ where: { id: funcionarioId } })
-    if (!funcionario || !funcionario.ativo || funcionario.hotelId !== pendencia.hotelId) {
-      return reply.status(400).send({ erro: 'Funcionário inválido' })
-    }
-
-    // transação: tudo ou nada
-    const atualizada = await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
       const { count } = await tx.pendencia.updateMany({
         where: { id, responsavelId: null, status: { not: 'concluida' } },
         data: { responsavelId: funcionarioId, status: 'em_andamento' },
@@ -80,34 +99,50 @@ export async function pendenciasRoutes(app: FastifyInstance) {
       })
       return tx.pendencia.findUnique({ where: { id } })
     })
-
-    return atualizada
   })
 
-
-  app.post('/pendencias', async (request, reply) => {
-    // 1. valida o formato
-    const resultado = criarPendenciaSchema.safeParse(request.body)
-    if (!resultado.success) {
-      return reply.status(400).send({ erro: 'Dados inválidos', detalhes: resultado.error.issues })
+  // MUDAR STATUS
+  app.patch('/pendencias/:id/status', async (request, reply) => {
+    const params = idParamSchema.safeParse(request.params)
+    const body = mudarStatusSchema.safeParse(request.body)
+    if (!params.success || !body.success) {
+      return reply.status(400).send({ erro: 'Dados inválidos' })
     }
-    const dados = resultado.data
+    const { id } = params.data
+    const { status, funcionarioId } = body.data
 
-    // 2. valida a regra de negócio: o autor existe e está ativo?
-    const autor = await prisma.funcionario.findUnique({ where: { id: dados.criadoPorId } })
-    if (!autor || !autor.ativo) {
-      return reply.status(400).send({ erro: 'Funcionário inválido ou inativo' })
+    const pendencia = await prisma.pendencia.findUnique({ where: { id } })
+    if (!pendencia) {
+      throw new AppError(404, 'Pendência não encontrada')
+    }
+    if (pendencia.status === 'concluida') {
+      throw new AppError(409, 'Pendência já concluída')
+    }
+    if (pendencia.status === status) {
+      throw new AppError(400, 'A pendência já está nesse status')
     }
 
-    // 3. cria a pendência + a primeira linha do histórico
-    const pendencia = await prisma.pendencia.create({
-      data: {
-        ...dados,
-        hotelId: autor.hotelId,
-        historico: { create: { acao: 'criou', statusNovo: 'aberta', funcionarioId: autor.id } },
-      },
+    return prisma.$transaction(async (tx) => {
+      const { count } = await tx.pendencia.updateMany({
+        where: { id, status: pendencia.status },
+        data: {
+          status,
+          concluidoEm: status === 'concluida' ? new Date() : null,
+        },
+      })
+      if (count === 0) {
+        throw new AppError(409, 'A pendência foi alterada por outra pessoa. Atualize a tela.')
+      }
+      await tx.pendenciaHistorico.create({
+        data: {
+          pendenciaId: id,
+          funcionarioId,
+          acao: 'mudou_status',
+          statusAnterior: pendencia.status,
+          statusNovo: status,
+        },
+      })
+      return tx.pendencia.findUnique({ where: { id } })
     })
-
-    return reply.status(201).send(pendencia)
   })
 }
