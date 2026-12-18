@@ -24,6 +24,10 @@ export async function authRoutes(app: FastifyInstance) {
       throw new AppError(401, 'Email ou senha inválidos')
     }
 
-    return { id: funcionario.id, nome: funcionario.nome }
+    const token = app.jwt.sign(
+      { id: funcionario.id, hotelId: funcionario.hotelId },
+      { expiresIn: '12h' },
+    )
+    return { token, nome: funcionario.nome }
   })
 }
