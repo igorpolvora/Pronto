@@ -20,7 +20,12 @@ function App() {
   if (!token) {
     return <Login aoEntrar={setToken} />
   }
-  return <Quadro token={token} />
+  function sair() {
+    sessionStorage.removeItem('token') // esvazia a gaveta
+    setToken(null) // avisa a tela: sem token -> volta para o login
+  }
+
+  return <Quadro token={token} aoSair={sair} />
 }
 
 // ---------- TELA DE LOGIN ----------
@@ -61,7 +66,7 @@ function Login({ aoEntrar }: { aoEntrar: (token: string) => void }) {
 }
 
 // ---------- QUADRO DE PENDÊNCIAS ----------
-function Quadro({ token }: { token: string }) {
+function Quadro({ token, aoSair }: { token: string; aoSair: () => void }) {
   const [pendencias, setPendencias] = useState<Pendencia[]>([])
   const [carregando, setCarregando] = useState(true)
 
@@ -71,12 +76,17 @@ function Quadro({ token }: { token: string }) {
       const resposta = await fetch(`${API_URL}/pendencias`, {
         headers: { Authorization: `Bearer ${token}` }, // mostra o "cartão"
       })
+      // cartão vencido ou inválido (12h): sai e volta para o login
+      if (resposta.status === 401) {
+        aoSair()
+        return
+      }
       const dados = await resposta.json()
       setPendencias(dados)
       setCarregando(false)
     }
     carregar()
-  }, [token])
+  }, [token, aoSair])
 
   if (carregando) {
     return <p>Carregando pendências...</p>
@@ -84,7 +94,10 @@ function Quadro({ token }: { token: string }) {
 
   return (
     <main>
-      <h1>Pendências abertas</h1>
+      <header>
+        <h1>Pendências abertas</h1>
+        <button onClick={aoSair}>Sair</button>
+      </header>
       {pendencias.length === 0 && <p>Nenhuma pendência. 🎉</p>}
       <ul>
         {pendencias.map((p) => (
