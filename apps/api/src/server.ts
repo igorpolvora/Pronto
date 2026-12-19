@@ -21,10 +21,16 @@ app.setErrorHandler((error, request, reply) => {
   return reply.status(500).send({ erro: 'Erro interno. Tente novamente.' })
 })
 
-app.register(pendenciasRoutes)
-app.register(authRoutes)
+// 1. plugins (infraestrutura): valem para tudo o que vem depois
+app.register(cors, {
+  origin: process.env.WEB_ORIGIN,
+  methods: ['GET', 'POST', 'PATCH'],
+})
 app.register(fastifyJwt, { secret: process.env.JWT_SECRET! })
-app.register(cors, { origin: process.env.WEB_ORIGIN })
+
+// 2. rotas (regras de negócio)
+app.register(authRoutes)
+app.register(pendenciasRoutes)
 
 const port = Number(process.env.PORT ?? 3333)
 await app.listen({ port, host: '0.0.0.0' })
