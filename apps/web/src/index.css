@@ -125,3 +125,8 @@ code {
   padding: 0;
   margin: 8px 0 16px;
 }
+
+.local {
+  font-size: 1.4em;
+  color: var(--text-h);
+}

@@ -145,8 +145,8 @@ function Quadro({ aoSair }: { aoSair: () => void }) {
       <ul>
         {pendencias.map((p) => (
           <li key={p.id}>
-            <strong>{p.titulo}</strong> · {p.setorDestino.nome}
-            {p.espaco && ` · ${p.espaco.nome}`} · {NOME_STATUS[p.status]} · {p.prioridade}
+            {p.espaco && <><strong className="local">{p.espaco.nome}</strong> · </>}
+            <strong>{p.titulo}</strong> · {p.setorDestino.nome} · {NOME_STATUS[p.status]} · {p.prioridade}
             {p.responsavel ? ` · com ${p.responsavel.nome}` : ' · sem responsável'}
             {!p.responsavel && (
               <button onClick={() => agir(p.id, 'assumir')}>Assumir</button>
@@ -220,6 +220,15 @@ function ListaEventos({ pendenciaId, atualizadoEm }: HistoricoProps) {
 
 // ---------- FORMULÁRIO: NOVA PENDÊNCIA ----------
 type Setor = { id: number; nome: string }
+type Espaco = { id: number; nome: string; tipo: 'quarto' | 'sala' | 'auditorio' | 'area_comum' }
+
+// grupos do campo "Quarto / local", na ordem em que aparecem
+const GRUPOS_ESPACO: { tipo: Espaco['tipo']; titulo: string }[] = [
+  { tipo: 'quarto', titulo: 'Quartos' },
+  { tipo: 'auditorio', titulo: 'Auditórios' },
+  { tipo: 'sala', titulo: 'Salas' },
+  { tipo: 'area_comum', titulo: 'Áreas comuns' },
+]
 
 function NovaPendencia({ tentativa, aoCriar }: { tentativa: number; aoCriar: () => void }) {
   const [setores, setSetores] = useState<Setor[]>([])
@@ -227,8 +236,11 @@ function NovaPendencia({ tentativa, aoCriar }: { tentativa: number; aoCriar: () 
   const [categoria, setCategoria] = useState('outro')
   const [prioridade, setPrioridade] = useState('normal')
   const [setorDestinoId, setSetorDestinoId] = useState('')
+  const [espacos, setEspacos] = useState<Espaco[]>([])
+  const [espacoId, setEspacoId] = useState('') // '' = sem local
   const [erro, setErro] = useState('')
   const [erroSetores, setErroSetores] = useState('')
+  const [erroEspacos, setErroEspacos] = useState('')
 
   // busca os setores para preencher o <select> (de novo só se a pessoa tentar de novo)
   useEffect(() => {
@@ -243,6 +255,19 @@ function NovaPendencia({ tentativa, aoCriar }: { tentativa: number; aoCriar: () 
     carregarSetores()
   }, [tentativa])
 
+  // separado dos setores: se os espaços falharem, ainda dá para criar sem local
+  useEffect(() => {
+    async function carregarEspacos() {
+      try {
+        setEspacos(await apiFetch<Espaco[]>('/espacos'))
+        setErroEspacos('')
+      } catch (e) {
+        setErroEspacos(mensagemDeErro(e))
+      }
+    }
+    carregarEspacos()
+  }, [tentativa])
+
   async function criar(evento: React.FormEvent) {
     evento.preventDefault()
 
@@ -255,9 +280,11 @@ function NovaPendencia({ tentativa, aoCriar }: { tentativa: number; aoCriar: () 
           categoria,
           prioridade,
           setorDestinoId: Number(setorDestinoId), // o <select> devolve texto; a API quer número
+          espacoId: espacoId ? Number(espacoId) : undefined, // undefined não vai no JSON
         },
       })
-      setTitulo('') // limpa o campo para a próxima
+      setTitulo('') // limpa os campos para a próxima
+      setEspacoId('') // senão a próxima sairia com o quarto desta
       aoCriar() // avisa o quadro para recarregar
     } catch (e) {
       setErro(mensagemDeErro(e))
@@ -276,6 +303,19 @@ function NovaPendencia({ tentativa, aoCriar }: { tentativa: number; aoCriar: () 
         ))}
       </select>
 
+      <select aria-label="Quarto / local" value={espacoId}
+        onChange={(e) => setEspacoId(e.target.value)}>
+        <option value="">Quarto / local (opcional)</option>
+        {GRUPOS_ESPACO.map((g) => {
+          const doGrupo = espacos.filter((e) => e.tipo === g.tipo)
+          return doGrupo.length > 0 && (
+            <optgroup key={g.tipo} label={g.titulo}>
+              {doGrupo.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+            </optgroup>
+          )
+        })}
+      </select>
+
       <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
         <option value="manutencao">Manutenção</option>
         <option value="limpeza">Limpeza</option>
@@ -291,10 +331,10 @@ function NovaPendencia({ tentativa, aoCriar }: { tentativa: number; aoCriar: () 
       </select>
 
       <button type="submit">Criar</button>
-      {erroSetores && erroSetores !== erro && (
-        <p role="alert" className="erro">{erroSetores}</p>
-      )}
-      {erro && <p role="alert" className="erro">{erro}</p>}
+      {/* o Set tira repetidas: sem internet, as três seriam a mesma mensagem */}
+      {[...new Set([erroSetores, erroEspacos, erro])].filter(Boolean).map((m) => (
+        <p key={m} role="alert" className="erro">{m}</p>
+      ))}
     </form>
   )
 }

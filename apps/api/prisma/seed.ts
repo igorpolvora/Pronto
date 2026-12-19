@@ -35,6 +35,18 @@ async function main() {
   const apto409 = await prisma.espaco.create({
     data: { nome: '409', tipo: 'quarto', andar: 4, hotelId: hotel.id },
   })
+  await prisma.espaco.createMany({
+    data: [
+      { nome: '101', tipo: 'quarto', andar: 1, hotelId: hotel.id },
+      { nome: '102', tipo: 'quarto', andar: 1, hotelId: hotel.id },
+      { nome: '205', tipo: 'quarto', andar: 2, hotelId: hotel.id },
+      { nome: '310', tipo: 'quarto', andar: 3, hotelId: hotel.id },
+      { nome: '512', tipo: 'quarto', andar: 5, hotelId: hotel.id },
+      { nome: 'Auditório Inah Fontes', tipo: 'auditorio', hotelId: hotel.id },
+      { nome: 'Auditório Eduardo Fontes', tipo: 'auditorio', hotelId: hotel.id },
+      { nome: 'Sala Business', tipo: 'sala', hotelId: hotel.id },
+    ],
+  })
 
   await prisma.pendencia.create({
     data: {
