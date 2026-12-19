@@ -77,6 +77,8 @@ function Login({ aoEntrar }: { aoEntrar: (token: string) => void }) {
 }
 
 // ---------- QUADRO DE PENDÊNCIAS ----------
+const INTERVALO_ATUALIZACAO = 30_000 // 30 segundos
+
 function Quadro({ aoSair }: { aoSair: () => void }) {
   const [pendencias, setPendencias] = useState<Pendencia[]>([])
   const [carregando, setCarregando] = useState(true)
@@ -108,18 +110,37 @@ function Quadro({ aoSair }: { aoSair: () => void }) {
 
   // roda quando o quadro aparece na tela e a cada "recarregar"
   useEffect(() => {
+    let descartada = false // vira true quando começa uma busca mais nova
     async function carregar() {
       try {
-        setPendencias(await apiFetch<Pendencia[]>('/pendencias'))
+        const lista = await apiFetch<Pendencia[]>('/pendencias')
+        if (descartada) return // resposta atrasada: não pode cobrir a mais nova
+        setPendencias(lista)
         setErroLista('')
       } catch (e) {
-        setErroLista(mensagemDeErro(e))
+        if (!descartada) setErroLista(mensagemDeErro(e))
       } finally {
-        setCarregando(false) // com ou sem erro, sai do "Carregando..."
+        if (!descartada) setCarregando(false) // com ou sem erro, sai do "Carregando..."
       }
     }
     carregar()
+    return () => { descartada = true }
   }, [recarregar, tentativa])
+
+  // o quadro se atualiza sozinho, para mostrar o que os outros setores fizeram
+  useEffect(() => {
+    function atualizar() {
+      if (document.hidden) return // ninguém está olhando: não gasta rede nem bateria
+      if (erroLista) setTentativa((n) => n + 1) // estava sem conexão: busca os setores também
+      else setRecarregar((n) => n + 1)
+    }
+    const relogio = setInterval(atualizar, INTERVALO_ATUALIZACAO)
+    document.addEventListener('visibilitychange', atualizar) // voltou para a aba: busca na hora
+    return () => {
+      clearInterval(relogio)
+      document.removeEventListener('visibilitychange', atualizar)
+    }
+  }, [erroLista])
 
   if (carregando) {
     return <p>Carregando pendências...</p>
