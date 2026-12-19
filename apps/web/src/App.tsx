@@ -122,6 +122,7 @@ function Quadro({ token, aoSair }: { token: string; aoSair: () => void }) {
         <button onClick={aoSair}>Sair</button>
       </header>
       {pendencias.length === 0 && <p>Nenhuma pendência. 🎉</p>}
+      <NovaPendencia token={token} aoCriar={() => setRecarregar((n) => n + 1)} />
       <ul>
         {pendencias.map((p) => (
           <li key={p.id}>
@@ -138,6 +139,84 @@ function Quadro({ token, aoSair }: { token: string; aoSair: () => void }) {
         ))}
       </ul>
     </main>
+  )
+}
+
+// ---------- FORMULÁRIO: NOVA PENDÊNCIA ----------
+type Setor = { id: number; nome: string }
+
+function NovaPendencia({ token, aoCriar }: { token: string; aoCriar: () => void }) {
+  const [setores, setSetores] = useState<Setor[]>([])
+  const [titulo, setTitulo] = useState('')
+  const [categoria, setCategoria] = useState('outro')
+  const [prioridade, setPrioridade] = useState('normal')
+  const [setorDestinoId, setSetorDestinoId] = useState('')
+
+  // busca os setores uma vez, para preencher o <select>
+  useEffect(() => {
+    async function carregarSetores() {
+      const resposta = await fetch(`${API_URL}/setores`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (resposta.ok) setSetores(await resposta.json())
+    }
+    carregarSetores()
+  }, [token])
+
+  async function criar(evento: React.FormEvent) {
+    evento.preventDefault()
+
+    const resposta = await fetch(`${API_URL}/pendencias`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        titulo,
+        categoria,
+        prioridade,
+        setorDestinoId: Number(setorDestinoId), // o <select> devolve texto; a API quer número
+      }),
+    })
+
+    if (!resposta.ok) {
+      const dados = await resposta.json()
+      alert(dados.erro ?? 'Não foi possível criar a pendência')
+      return
+    }
+    setTitulo('') // limpa o campo para a próxima
+    aoCriar() // avisa o quadro para recarregar
+  }
+
+  return (
+    <form onSubmit={criar}>
+      <input placeholder="O que precisa ser feito?" value={titulo}
+        onChange={(e) => setTitulo(e.target.value)} required minLength={3} />
+
+      <select value={setorDestinoId} onChange={(e) => setSetorDestinoId(e.target.value)} required>
+        <option value="">Para qual setor?</option>
+        {setores.map((s) => (
+          <option key={s.id} value={s.id}>{s.nome}</option>
+        ))}
+      </select>
+
+      <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+        <option value="manutencao">Manutenção</option>
+        <option value="limpeza">Limpeza</option>
+        <option value="achados_perdidos">Achados e perdidos</option>
+        <option value="hospede">Hóspede</option>
+        <option value="outro">Outro</option>
+      </select>
+
+      <select value={prioridade} onChange={(e) => setPrioridade(e.target.value)}>
+        <option value="baixa">Baixa</option>
+        <option value="normal">Normal</option>
+        <option value="urgente">Urgente</option>
+      </select>
+
+      <button type="submit">Criar</button>
+    </form>
   )
 }
 
