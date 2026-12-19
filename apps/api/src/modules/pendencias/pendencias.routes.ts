@@ -92,6 +92,24 @@ export async function pendenciasRoutes(app: FastifyInstance) {
       throw new AppError(401, 'Funcionário inválido ou inativo')
     }
 
+    // ids que vieram do cliente: só valem se forem do hotel de quem está logado.
+    // 400 (e não 404): a rota existe, o que está errado é um dado do corpo.
+    const setor = await prisma.setor.findFirst({
+      where: { id: dados.setorDestinoId, hotelId: request.user.hotelId },
+    })
+    if (!setor) {
+      throw new AppError(400, 'Setor inválido')
+    }
+
+    if (dados.espacoId !== undefined) {
+      const espaco = await prisma.espaco.findFirst({
+        where: { id: dados.espacoId, hotelId: request.user.hotelId },
+      })
+      if (!espaco) {
+        throw new AppError(400, 'Espaço inválido')
+      }
+    }
+
     const pendencia = await prisma.pendencia.create({
       data: {
         ...dados,

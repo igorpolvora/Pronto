@@ -5,6 +5,7 @@ import { pendenciasRoutes } from './modules/pendencias/pendencias.routes.js'
 import { AppError } from './lib/errors.js'
 import { authRoutes } from './modules/auth/auth.routes.js'
 import { setoresRoutes } from './modules/setores/setores.routes.js'
+import { espacosRoutes } from './modules/espacos/espacos.routes.js'
 import fastifyJwt from '@fastify/jwt'
 
 const app = Fastify({ logger: true })
@@ -33,6 +34,7 @@ app.register(fastifyJwt, { secret: process.env.JWT_SECRET! })
 app.register(authRoutes)
 app.register(pendenciasRoutes)
 app.register(setoresRoutes)
+app.register(espacosRoutes)
 
 const port = Number(process.env.PORT ?? 3333)
 await app.listen({ port, host: '0.0.0.0' })
