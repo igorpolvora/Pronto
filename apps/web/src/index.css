@@ -109,3 +109,13 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+.erro {
+  color: #b00020;
+  font-weight: 600;
+  margin: 12px 0;
+
+  @media (prefers-color-scheme: dark) {
+    color: #ff8a95;
+  }
+}

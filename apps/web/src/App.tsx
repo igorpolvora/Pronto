@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-
-const API_URL = 'http://localhost:3333'
+import { apiFetch, EVENTO_SESSAO_EXPIRADA, mensagemDeErro } from './lib/api'
 
 // Formato de uma pendência como a API devolve (só o que a tela usa)
 type Pendencia = {
@@ -17,6 +16,13 @@ function App() {
   // começa com o token que já estiver guardado (sobrevive ao F5)
   const [token, setToken] = useState(sessionStorage.getItem('token'))
 
+  // o cliente HTTP avisa quando a API recusa o token: sem token -> volta para o login
+  useEffect(() => {
+    const aoExpirar = () => setToken(null)
+    window.addEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar)
+    return () => window.removeEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar)
+  }, [])
+
   if (!token) {
     return <Login aoEntrar={setToken} />
   }
@@ -25,30 +31,29 @@ function App() {
     setToken(null) // avisa a tela: sem token -> volta para o login
   }
 
-  return <Quadro token={token} aoSair={sair} />
+  return <Quadro aoSair={sair} />
 }
 
 // ---------- TELA DE LOGIN ----------
 function Login({ aoEntrar }: { aoEntrar: (token: string) => void }) {
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
+  const [erro, setErro] = useState('')
 
   async function entrar(evento: React.FormEvent) {
     evento.preventDefault()
 
-    const resposta = await fetch(`${API_URL}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, senha }),
-    })
-    const dados = await resposta.json()
-
-    if (!resposta.ok) {
-      alert(dados.erro ?? 'Falha no login')
-      return
+    setErro('')
+    try {
+      const dados = await apiFetch<{ token: string }>('/auth/login', {
+        method: 'POST',
+        corpo: { email, senha },
+      })
+      sessionStorage.setItem('token', dados.token)
+      aoEntrar(dados.token) // avisa o App: agora tem token -> mostra o quadro
+    } catch (e) {
+      setErro(mensagemDeErro(e))
     }
-    sessionStorage.setItem('token', dados.token)
-    aoEntrar(dados.token) // avisa o App: agora tem token -> mostra o quadro
   }
 
   return (
@@ -61,55 +66,48 @@ function Login({ aoEntrar }: { aoEntrar: (token: string) => void }) {
           onChange={(e) => setSenha(e.target.value)} />
         <button type="submit">Entrar</button>
       </form>
+      {erro && <p role="alert" className="erro">{erro}</p>}
     </main>
   )
 }
 
 // ---------- QUADRO DE PENDÊNCIAS ----------
-function Quadro({ token, aoSair }: { token: string; aoSair: () => void }) {
+function Quadro({ aoSair }: { aoSair: () => void }) {
   const [pendencias, setPendencias] = useState<Pendencia[]>([])
   const [carregando, setCarregando] = useState(true)
+  // separados: recarregar a lista com sucesso não pode apagar o erro da ação
+  const [erroLista, setErroLista] = useState('')
+  const [erroAcao, setErroAcao] = useState('')
   // muda a cada ação -> faz o useEffect buscar a lista de novo
   const [recarregar, setRecarregar] = useState(0)
+  // muda no "Tentar de novo" -> busca a lista E os setores outra vez
+  const [tentativa, setTentativa] = useState(0)
 
   // chama um PATCH da API (assumir ou mudar status) e atualiza o quadro
   async function agir(id: number, caminho: string, corpo?: object) {
-    const resposta = await fetch(`${API_URL}/pendencias/${id}/${caminho}`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(corpo ?? {}),
-    })
-    if (resposta.status === 401) {
-      aoSair()
-      return
-    }
-    if (!resposta.ok) {
-      const dados = await resposta.json()
-      alert(dados.erro ?? 'Não foi possível concluir a ação')
+    setErroAcao('')
+    try {
+      await apiFetch(`/pendencias/${id}/${caminho}`, { method: 'PATCH', corpo })
+    } catch (e) {
+      setErroAcao(mensagemDeErro(e))
     }
     setRecarregar((n) => n + 1) // busca a lista atualizada
   }
 
-  // roda UMA vez, quando o quadro aparece na tela
+  // roda quando o quadro aparece na tela e a cada "recarregar"
   useEffect(() => {
     async function carregar() {
-      const resposta = await fetch(`${API_URL}/pendencias`, {
-        headers: { Authorization: `Bearer ${token}` }, // mostra o "cartão"
-      })
-      // cartão vencido ou inválido (12h): sai e volta para o login
-      if (resposta.status === 401) {
-        aoSair()
-        return
+      try {
+        setPendencias(await apiFetch<Pendencia[]>('/pendencias'))
+        setErroLista('')
+      } catch (e) {
+        setErroLista(mensagemDeErro(e))
+      } finally {
+        setCarregando(false) // com ou sem erro, sai do "Carregando..."
       }
-      const dados = await resposta.json()
-      setPendencias(dados)
-      setCarregando(false)
     }
     carregar()
-  }, [token, aoSair, recarregar])
+  }, [recarregar, tentativa])
 
   if (carregando) {
     return <p>Carregando pendências...</p>
@@ -121,8 +119,17 @@ function Quadro({ token, aoSair }: { token: string; aoSair: () => void }) {
         <h1>Pendências abertas</h1>
         <button onClick={aoSair}>Sair</button>
       </header>
-      {pendencias.length === 0 && <p>Nenhuma pendência. 🎉</p>}
-      <NovaPendencia token={token} aoCriar={() => setRecarregar((n) => n + 1)} />
+      {erroAcao && erroAcao !== erroLista && (
+        <p role="alert" className="erro">{erroAcao}</p>
+      )}
+      {erroLista && (
+        <div>
+          <p role="alert" className="erro">{erroLista}</p>
+          <button onClick={() => setTentativa((n) => n + 1)}>Tentar de novo</button>
+        </div>
+      )}
+      {pendencias.length === 0 && !erroLista && <p>Nenhuma pendência. 🎉</p>}
+      <NovaPendencia tentativa={tentativa} aoCriar={() => setRecarregar((n) => n + 1)} />
       <ul>
         {pendencias.map((p) => (
           <li key={p.id}>
@@ -145,48 +152,47 @@ function Quadro({ token, aoSair }: { token: string; aoSair: () => void }) {
 // ---------- FORMULÁRIO: NOVA PENDÊNCIA ----------
 type Setor = { id: number; nome: string }
 
-function NovaPendencia({ token, aoCriar }: { token: string; aoCriar: () => void }) {
+function NovaPendencia({ tentativa, aoCriar }: { tentativa: number; aoCriar: () => void }) {
   const [setores, setSetores] = useState<Setor[]>([])
   const [titulo, setTitulo] = useState('')
   const [categoria, setCategoria] = useState('outro')
   const [prioridade, setPrioridade] = useState('normal')
   const [setorDestinoId, setSetorDestinoId] = useState('')
+  const [erro, setErro] = useState('')
+  const [erroSetores, setErroSetores] = useState('')
 
-  // busca os setores uma vez, para preencher o <select>
+  // busca os setores para preencher o <select> (de novo só se a pessoa tentar de novo)
   useEffect(() => {
     async function carregarSetores() {
-      const resposta = await fetch(`${API_URL}/setores`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (resposta.ok) setSetores(await resposta.json())
+      try {
+        setSetores(await apiFetch<Setor[]>('/setores'))
+        setErroSetores('')
+      } catch (e) {
+        setErroSetores(mensagemDeErro(e))
+      }
     }
     carregarSetores()
-  }, [token])
+  }, [tentativa])
 
   async function criar(evento: React.FormEvent) {
     evento.preventDefault()
 
-    const resposta = await fetch(`${API_URL}/pendencias`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        titulo,
-        categoria,
-        prioridade,
-        setorDestinoId: Number(setorDestinoId), // o <select> devolve texto; a API quer número
-      }),
-    })
-
-    if (!resposta.ok) {
-      const dados = await resposta.json()
-      alert(dados.erro ?? 'Não foi possível criar a pendência')
-      return
+    setErro('')
+    try {
+      await apiFetch('/pendencias', {
+        method: 'POST',
+        corpo: {
+          titulo,
+          categoria,
+          prioridade,
+          setorDestinoId: Number(setorDestinoId), // o <select> devolve texto; a API quer número
+        },
+      })
+      setTitulo('') // limpa o campo para a próxima
+      aoCriar() // avisa o quadro para recarregar
+    } catch (e) {
+      setErro(mensagemDeErro(e))
     }
-    setTitulo('') // limpa o campo para a próxima
-    aoCriar() // avisa o quadro para recarregar
   }
 
   return (
@@ -216,6 +222,10 @@ function NovaPendencia({ token, aoCriar }: { token: string; aoCriar: () => void 
       </select>
 
       <button type="submit">Criar</button>
+      {erroSetores && erroSetores !== erro && (
+        <p role="alert" className="erro">{erroSetores}</p>
+      )}
+      {erro && <p role="alert" className="erro">{erro}</p>}
     </form>
   )
 }
