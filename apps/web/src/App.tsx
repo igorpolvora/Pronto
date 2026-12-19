@@ -13,7 +13,12 @@ function App() {
       body: JSON.stringify({ email, senha }),
     })
     const dados = await resposta.json()
-    console.log('Status:', resposta.status, dados)
+      if (!resposta.ok) {
+        alert(dados.erro ?? 'Falha no login')
+      return
+    }
+    sessionStorage.setItem('token', dados.token)
+    console.log('Token salvo!')
   }
 
   return (
