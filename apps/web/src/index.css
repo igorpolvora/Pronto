@@ -119,3 +119,9 @@ code {
     color: #ff8a95;
   }
 }
+
+.historico {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 16px;
+}

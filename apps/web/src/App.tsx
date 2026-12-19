@@ -1,15 +1,20 @@
 import { useEffect, useState } from 'react'
 import { apiFetch, EVENTO_SESSAO_EXPIRADA, mensagemDeErro } from './lib/api'
+import { descreverEvento, NOME_STATUS, tempoAtras } from './lib/formato'
+import type { Evento, Status } from './lib/formato'
 
 // Formato de uma pendência como a API devolve (só o que a tela usa)
 type Pendencia = {
   id: number
   titulo: string
-  status: string
+  status: Status
   prioridade: string
   setorDestino: { nome: string }
   espaco: { nome: string } | null
   responsavel: { nome: string } | null
+  criadoPor: { nome: string }
+  criadoEm: string
+  atualizadoEm: string
 }
 
 function App() {
@@ -82,6 +87,13 @@ function Quadro({ aoSair }: { aoSair: () => void }) {
   const [recarregar, setRecarregar] = useState(0)
   // muda no "Tentar de novo" -> busca a lista E os setores outra vez
   const [tentativa, setTentativa] = useState(0)
+  // relógio do "criada há...": anda a cada minuto, sem chamar a API
+  const [agora, setAgora] = useState(() => Date.now())
+
+  useEffect(() => {
+    const relogio = setInterval(() => setAgora(Date.now()), 60_000)
+    return () => clearInterval(relogio) // saiu do quadro: para o relógio
+  }, [])
 
   // chama um PATCH da API (assumir ou mudar status) e atualiza o quadro
   async function agir(id: number, caminho: string, corpo?: object) {
@@ -134,7 +146,7 @@ function Quadro({ aoSair }: { aoSair: () => void }) {
         {pendencias.map((p) => (
           <li key={p.id}>
             <strong>{p.titulo}</strong> · {p.setorDestino.nome}
-            {p.espaco && ` · ${p.espaco.nome}`} · {p.status} · {p.prioridade}
+            {p.espaco && ` · ${p.espaco.nome}`} · {NOME_STATUS[p.status]} · {p.prioridade}
             {p.responsavel ? ` · com ${p.responsavel.nome}` : ' · sem responsável'}
             {!p.responsavel && (
               <button onClick={() => agir(p.id, 'assumir')}>Assumir</button>
@@ -142,10 +154,67 @@ function Quadro({ aoSair }: { aoSair: () => void }) {
             <button onClick={() => agir(p.id, 'status', { status: 'concluida' })}>
               Concluir
             </button>
+            <div>criada {tempoAtras(p.criadoEm, agora)} por {p.criadoPor.nome}</div>
+            <Historico pendenciaId={p.id} atualizadoEm={p.atualizadoEm} />
           </li>
         ))}
       </ul>
     </main>
+  )
+}
+
+// ---------- HISTÓRICO DE UMA PENDÊNCIA ----------
+type HistoricoProps = { pendenciaId: number; atualizadoEm: string }
+
+// o botão; a lista só existe (e só busca na API) enquanto estiver aberto
+function Historico({ pendenciaId, atualizadoEm }: HistoricoProps) {
+  const [aberto, setAberto] = useState(false)
+
+  return (
+    <div>
+      <button aria-expanded={aberto} onClick={() => setAberto(!aberto)}>
+        {aberto ? 'Fechar histórico' : 'Histórico'}
+      </button>
+      {aberto && <ListaEventos pendenciaId={pendenciaId} atualizadoEm={atualizadoEm} />}
+    </div>
+  )
+}
+
+function ListaEventos({ pendenciaId, atualizadoEm }: HistoricoProps) {
+  const [eventos, setEventos] = useState<Evento[] | null>(null) // null = ainda não chegou
+  const [erro, setErro] = useState('')
+  const [tentativa, setTentativa] = useState(0)
+
+  // atualizadoEm muda quando alguém assume ou muda o status -> busca os eventos novos
+  useEffect(() => {
+    async function carregar() {
+      try {
+        setEventos(await apiFetch<Evento[]>(`/pendencias/${pendenciaId}/historico`))
+        setErro('')
+      } catch (e) {
+        setErro(mensagemDeErro(e))
+      }
+    }
+    carregar()
+  }, [pendenciaId, atualizadoEm, tentativa])
+
+  if (erro) {
+    return (
+      <div>
+        <p role="alert" className="erro">{erro}</p>
+        <button onClick={() => setTentativa((n) => n + 1)}>Tentar de novo</button>
+      </div>
+    )
+  }
+  if (!eventos) {
+    return <p>Carregando histórico...</p>
+  }
+  return (
+    <ul className="historico">
+      {eventos.map((e) => (
+        <li key={e.id}>{descreverEvento(e)}</li>
+      ))}
+    </ul>
   )
 }
 
