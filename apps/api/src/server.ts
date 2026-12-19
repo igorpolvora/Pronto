@@ -22,7 +22,10 @@ app.setErrorHandler((error, request, reply) => {
 })
 
 // 1. plugins (infraestrutura): valem para tudo o que vem depois
-app.register(cors, { origin: process.env.WEB_ORIGIN })
+app.register(cors, {
+  origin: process.env.WEB_ORIGIN,
+  methods: ['GET', 'POST', 'PATCH'],
+})
 app.register(fastifyJwt, { secret: process.env.JWT_SECRET! })
 
 // 2. rotas (regras de negócio)
