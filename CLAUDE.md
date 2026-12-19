@@ -111,7 +111,6 @@ apps/web/                 React 19 + Vite + TypeScript
 ## Dívidas técnicas conhecidas
 
 - Login: timing attack (e-mail inexistente responde mais rápido porque não roda o `bcrypt.compare`) e falta de limite de tentativas.
-- `POST /pendencias`: `setorDestinoId` e `espacoId` não são conferidos contra o hotel do usuário.
 - Token em `sessionStorage` (cookie httpOnly fica para depois; ver ADR-002).
 - `prisma/seed.ts` tem duas linhas soltas no topo (`hash`/`ok`) sem uso.
 - Sem testes automatizados e sem CI ainda.
