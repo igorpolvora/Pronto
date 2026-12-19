@@ -19,11 +19,13 @@ async function main() {
 
   const hotel = await prisma.hotel.create({ data: { nome: 'Hotel Treino' } })
 
-  const [recepcao, governanca, manutencao] = await Promise.all(
-    ['Recepção', 'Governança', 'Manutenção'].map((nome) =>
-      prisma.setor.create({ data: { nome, hotelId: hotel.id } }),
-    ),
-  )
+  const criarSetor = (nome: string) =>
+    prisma.setor.create({ data: { nome, hotelId: hotel.id } })
+  const [recepcao, governanca, manutencao] = await Promise.all([
+    criarSetor('Recepção'),
+    criarSetor('Governança'),
+    criarSetor('Manutenção'),
+  ])
 
   const noite = await prisma.funcionario.create({
     data: { nome: 'Recepcionista Noite', email: 'noite@treino.com', senhaHash, hotelId: hotel.id, setorId: recepcao.id },

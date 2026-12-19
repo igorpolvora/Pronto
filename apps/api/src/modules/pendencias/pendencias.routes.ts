@@ -113,6 +113,9 @@ export async function pendenciasRoutes(app: FastifyInstance) {
     const pendencia = await prisma.pendencia.create({
       data: {
         ...dados,
+        // não veio no corpo -> grava null (o Prisma não aceita undefined nos tipos)
+        descricao: dados.descricao ?? null,
+        espacoId: dados.espacoId ?? null,
         criadoPorId: autor.id,
         hotelId: autor.hotelId,
         historico: {
